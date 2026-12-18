@@ -43,7 +43,11 @@ async function inspectPage(page, { evidenceDirectory, screenshotName = "screen" 
         bounds.width > 0 && bounds.height > 0;
     };
     const labelFor = (element) => {
-      const labels = element.labels ? Array.from(element.labels).map((item) => item.textContent) : [];
+      const labels = element.labels ? Array.from(element.labels).map((item) => {
+        const copy = item.cloneNode(true);
+        copy.querySelectorAll("input,select,textarea,option,button").forEach((child) => child.remove());
+        return copy.textContent;
+      }) : [];
       return trim(element.getAttribute("aria-label") ||
         labels.join(" ") ||
         element.getAttribute("placeholder") ||
