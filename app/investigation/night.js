@@ -53,19 +53,39 @@ async function main() {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  const visited = new Set();
+  
   let stopped = false;
   const persist = () => {
     saveCheckpoint(directory, state);
     fs.writeFileSync(path.join(directory, "CONTINUIDAD.md"), continuity(state), { mode: 0o600 });
     fs.writeFileSync(path.join(directory, "summary.json"), JSON.stringify(summary(state), null, 2) + "\n", { mode: 0o600 });
   };
+  async function checkEntry() {
+    if (!isSafeUrl(page.url(), origin)) throw Error("Unexpected origin or insecure URL");
+    const body = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+    const title = await page.title();
+    const excerpt = (title + " " + body.slice(0, 2000));
+    if (security.test(excerpt)) throw Error("Security warning; manual intervention required");
+    if (/su sesi[oó]n ha expirado/i.test(excerpt)) {
+      log({ event: "session_expired", url: page.url() });
+      const continueButton = page.getByRole("button", { name: "Continuar", exact: true });
+      if (await continueButton.count() !== 1) throw Error("Session expired; Continue button ambiguous");
+      await continueButton.click({ timeout: 8000 });
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      return checkEntry();
+    }
+    const password = page.locator('input[type="password"]');
+    if (await password.count()) {
+      log({ event: "login_required", url: page.url() });
+      throw Error("Login required: supply authorized Playwright storage state; no credential screenshots saved");
+    }
+  }
   async function inspect() {
+    await checkEntry();
     const index = Object.keys(state.screens).length + 1;
     const result = await inspectPage(page, { evidenceDirectory, screenshotName: "screen-" + String(index).padStart(5, "0") });
     if (!isSafeUrl(result.url, origin)) throw Error("Unexpected origin or insecure URL");
-    const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
-    if (security.test(result.title + " " + text.slice(0, 2000))) throw Error("Security warning; manual intervention required");
+
     const controls = result.controls.map((c) => [c.role, c.type, c.label, c.required ? "required" : ""].join(": ").slice(0, 160));
     const id = observe(state, { url: result.url, title: result.title || "Sin título", controls, evidence: path.relative(directory, result.evidence) });
     const record = { screenId: id, url: result.url, title: result.title, forms: result.forms, headings: result.headings, controls: result.controls, truncated: result.truncated, evidence: path.relative(directory, result.evidence) };
@@ -88,6 +108,7 @@ async function main() {
         const from = state.screens[task.from];
         if (!isSafeUrl(from.url, origin)) throw Error("Origin mismatch");
         if (page.url() !== from.url) await page.goto(from.url, { waitUntil: "domcontentloaded", timeout: 20000 });
+        await checkEntry();
         const current = await inspectPage(page);
         const currentControls = current.controls.map((c) => [c.role, c.type, c.label, c.required ? "required" : ""].join(": ").slice(0, 160));
         const currentId = require("./state").fingerprint({ application: state.application, profile: state.profile, url: current.url, title: current.title || "Sin título", controls: currentControls });
@@ -112,6 +133,9 @@ async function main() {
       }
       persist();
     }
+  } catch (error) {
+    log({ event: "stopped", reason: String(error.message || error).slice(0, 500) });
+    throw error;
   } finally {
     persist();
     await browser.close();
