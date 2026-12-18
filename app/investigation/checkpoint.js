@@ -15,25 +15,40 @@ function validateCheckpoint(state) {
   summary(state);
   if (!Number.isSafeInteger(state.nextSequence) || state.nextSequence < 1)
     throw Error("Invalid sequence");
-  if (!state.screens || Object.getPrototypeOf(state.screens) !== Object.prototype)
+  if (
+    !state.screens ||
+    Object.getPrototypeOf(state.screens) !== Object.prototype
+  )
     throw Error("Invalid screen index");
   for (const [id, screen] of Object.entries(state.screens)) {
-    if (!/^[a-f0-9]{64}$/.test(id) || screen.id !== id ||
-        typeof screen.url !== "string" || typeof screen.title !== "string" ||
-        !Array.isArray(screen.controls)) throw Error("Invalid screen record");
+    if (
+      !/^[a-f0-9]{64}$/.test(id) ||
+      screen.id !== id ||
+      typeof screen.url !== "string" ||
+      typeof screen.title !== "string" ||
+      !Array.isArray(screen.controls)
+    )
+      throw Error("Invalid screen record");
   }
   for (const item of state.queue) {
-    if (!state.screens[item.from] || !["pending", "observed", "blocked", "failed", "skipped"].includes(item.status))
+    if (
+      !state.screens[item.from] ||
+      !["pending", "observed", "blocked", "failed", "skipped"].includes(
+        item.status,
+      )
+    )
       throw Error("Invalid queued action");
     if (item.to && !state.screens[item.to]) throw Error("Invalid destination");
-    if (item.status === "observed" && !item.to) throw Error("Missing destination");
+    if (item.status === "observed" && !item.to)
+      throw Error("Missing destination");
   }
   return state;
 }
 function saveCheckpoint(directory, state) {
   validateCheckpoint(state);
   const data = JSON.stringify(state, null, 2) + "\n";
-  if (Buffer.byteLength(data) > LIMIT) throw Error("Checkpoint exceeds size limit");
+  if (Buffer.byteLength(data) > LIMIT)
+    throw Error("Checkpoint exceeds size limit");
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const target = checkpointPath(directory);
   const temporary = path.join(directory, ".checkpoint-" + randomUUID());
@@ -49,7 +64,8 @@ function loadCheckpoint(directory) {
   const file = checkpointPath(directory);
   if (!fs.existsSync(file)) return null;
   const stat = fs.statSync(file);
-  if (!stat.isFile() || stat.size > LIMIT) throw Error("Invalid checkpoint size");
+  if (!stat.isFile() || stat.size > LIMIT)
+    throw Error("Invalid checkpoint size");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   return validateCheckpoint(data);
 }
@@ -71,4 +87,10 @@ function continuity(state) {
     "",
   ].join("\n");
 }
-module.exports = { checkpointPath, saveCheckpoint, loadCheckpoint, continuity, validateCheckpoint };
+module.exports = {
+  checkpointPath,
+  saveCheckpoint,
+  loadCheckpoint,
+  continuity,
+  validateCheckpoint,
+};

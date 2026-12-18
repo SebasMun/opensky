@@ -4,7 +4,15 @@
 // investigation inventory. Never persist target, native IDs or input values.
 const { cleanName } = require("../controls/map");
 const { observe, enqueue } = require("./state");
-const SAFE_ROLES = new Set(["button", "link", "tab", "radio", "checkbox", "menuitem", "switch"]);
+const SAFE_ROLES = new Set([
+  "button",
+  "link",
+  "tab",
+  "radio",
+  "checkbox",
+  "menuitem",
+  "switch",
+]);
 function describeControls(items) {
   if (!Array.isArray(items)) throw Error("Expected accessibility map");
   const result = [];
@@ -25,7 +33,8 @@ function queueControls(state, screenId, controls, { allow = () => true } = {}) {
   if (!Array.isArray(controls)) throw Error("Expected controls");
   const tasks = [];
   for (const { role, label } of controls) {
-    if (!SAFE_ROLES.has(role) || !cleanName(label) || !allow({ role, label })) continue;
+    if (!SAFE_ROLES.has(role) || !cleanName(label) || !allow({ role, label }))
+      continue;
     // This records a proposed investigation task, not permission to execute it.
     tasks.push(enqueue(state, { from: screenId, label: role + ": " + label }));
   }
