@@ -60,7 +60,8 @@ async function main() {
     fs.writeFileSync(path.join(directory, "CONTINUIDAD.md"), continuity(state), { mode: 0o600 });
     fs.writeFileSync(path.join(directory, "summary.json"), JSON.stringify(summary(state), null, 2) + "\n", { mode: 0o600 });
   };
-  async function checkEntry() {
+  async function checkEntry(redirects = 0) {
+    if (redirects > 2) throw Error("Session expiration loop; manual login required");
     if (!isSafeUrl(page.url(), origin)) throw Error("Unexpected origin or insecure URL");
     const body = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
     const title = await page.title();
@@ -72,7 +73,7 @@ async function main() {
       if (await continueButton.count() !== 1) throw Error("Session expired; Continue button ambiguous");
       await continueButton.click({ timeout: 8000 });
       await page.waitForLoadState("domcontentloaded").catch(() => {});
-      return checkEntry();
+      return checkEntry(redirects + 1);
     }
     const password = page.locator('input[type="password"]');
     if (await password.count()) {
