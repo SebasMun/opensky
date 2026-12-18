@@ -8,6 +8,7 @@ const { chromium } = require("playwright");
 const { createInvestigation, observe, enqueue, resolve, summary } = require("./state");
 const { saveCheckpoint, loadCheckpoint, continuity } = require("./checkpoint");
 const { inspectPage } = require("./browser");
+const { loadVault, promptHidden } = require("./vault");
 
 const forbidden = /(?:eliminar|borrar|suprimir|delete|remove|enviar|send|firmar|sign|aprobar|approve|rechazar|reject|publicar|publish|guardar|save|pagar|pay|confirmar|confirm|crear|create|descargar|download|exportar|export|subir|upload|adjuntar|attach|logout|cerrar sesi[oó]n|nuevo|new|editar|edit|agregar|add|actualizar|update|imprimir|print|generar|generate|procesar|process)/i;
 const security = /(?:your connection is not private|tu conexi[oó]n no es privada|privacy error|net::err_cert|la conexi[oó]n no es privada)/i;
@@ -44,6 +45,8 @@ async function main() {
   const evidenceDirectory = path.join(directory, "screenshots");
   const logFile = path.join(directory, "events.jsonl");
   const log = (event) => fs.appendFileSync(logFile, JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n", { mode: 0o600 });
+  const vaultPath = arg("vault");
+  const credentials = vaultPath ? loadVault(path.resolve(vaultPath), await promptHidden("Vault passphrase: ")) : null;
   const browser = await chromium.launch({ headless: true });
   const storage = arg("storage");
   const context = await browser.newContext({
@@ -60,8 +63,9 @@ async function main() {
     fs.writeFileSync(path.join(directory, "CONTINUIDAD.md"), continuity(state), { mode: 0o600 });
     fs.writeFileSync(path.join(directory, "summary.json"), JSON.stringify(summary(state), null, 2) + "\n", { mode: 0o600 });
   };
+  let loginAttempts = 0;
   async function checkEntry(redirects = 0) {
-    if (redirects > 2) throw Error("Session expiration loop; manual login required");
+    if (redirects > 5) throw Error("Session recovery loop; manual intervention required");
     if (!isSafeUrl(page.url(), origin)) throw Error("Unexpected origin or insecure URL");
     const body = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
     const title = await page.title();
@@ -77,8 +81,22 @@ async function main() {
     }
     const password = page.locator('input[type="password"]');
     if (await password.count()) {
-      log({ event: "login_required", url: page.url() });
-      throw Error("Login required: supply authorized Playwright storage state; no credential screenshots saved");
+      log({ event: "login_required" });
+      if (!credentials) throw Error("Login required: encrypted vault not configured");
+      if (loginAttempts >= 3) throw Error("Login recovery limit reached");
+      loginAttempts++;
+      const username = page.locator('input:not([type="hidden"]):not([type="password"])').filter({ visible: true }).first();
+      if (await password.count() !== 1 || await username.count() !== 1)
+        throw Error("Login form ambiguous; manual intervention required");
+      await username.fill(credentials.username);
+      await password.fill(credentials.password);
+      const submit = page.getByRole("button", { name: /^(ingresar|iniciar sesi[oó]n|acceder)$/i });
+      if (await submit.count() !== 1) throw Error("Login submit ambiguous");
+      await submit.click({ timeout: 8000 });
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      await wait(500);
+      log({ event: "login_attempt", attempt: loginAttempts });
+      return checkEntry(redirects + 1);
     }
   }
   async function inspect() {
