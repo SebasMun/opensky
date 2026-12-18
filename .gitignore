@@ -14,3 +14,8 @@ vendor/
 *.key
 coverage/
 preferences.json
+
+# Investigation output, screenshots, sessions and encrypted credential vaults
+investigation-demo/
+*.enc
+*.storage.json
