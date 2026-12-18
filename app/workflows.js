@@ -232,4 +232,4 @@ async function workflow(text, options) {
   return replay(bind(compile(workflows[name]), argument, single), options);
 }
 
-module.exports = { isWorkflow, managesWorkflows, workflow };
+module.exports = { isWorkflow, managesWorkflows, workflow, replay };
